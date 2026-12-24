@@ -239,6 +239,37 @@ async def main():
     session.clear(); await scheduler.daily_pick(bot, db); check("daily pick sends", len(session.of("SendMessage")) >= 1)
     session.clear(); await scheduler.send_backup(bot, db, config); check("backup sends", len(session.of("SendDocument")) == 1)
 
+    # 16. regressiyalar
+    from parsing import parse_caption
+    from aiogram.types import InaccessibleMessage
+    p = parse_caption("Nom\n#A2 Tavsif matni", {"kind": "video"})
+    check("tag line keeps title/body apart", p["title"] == "Nom" and p["caption"] == "Tavsif matni", p)
+    kb = K.no_results_kb("о" * 60); check("callback_data <= 64 bytes", len(kb.inline_keyboard[0][0].callback_data.encode()) <= 64)
+    u = cb(USER, "cat:2:0:0"); u["callback_query"]["message"] = {"chat": {"id": USER, "type": "private"}, "message_id": 5, "date": 0}
+    session.clear(); await feed(u); check("old message button sends new list", len(session.of("SendMessage")) == 1 and not any("Xatolik" in t for t in texts(session)), texts(session))
+    for data in ("hl:0", "fv:1", "lvlmenu", "sr:0:0", "check_sub"):
+        u = cb(USER, data); u["callback_query"]["message"] = {"chat": {"id": USER, "type": "private"}, "message_id": 5, "date": 0}
+        session.clear(); await feed(u); check(f"old message {data}", not any("Xatolik" in (getattr(c, "text", "") or "") for c in session.calls))
+    for data in ("ad:open:1", "adm:items:0", "ad:lvl:1:A1"):
+        u = cb(ADMIN, data); u["callback_query"]["message"] = {"chat": {"id": ADMIN, "type": "private"}, "message_id": 5, "date": 0}
+        session.clear(); await feed(u); check(f"old message {data}", not any("Xatolik" in (getattr(c, "text", "") or "") for c in session.calls))
+    check("duplicate category -> None", await db.add_category("🎭", "Teatr") and await db.add_category("🎭", "Teatr") is None)
+    ue = await db.create_item(kind="video", title="Ueberraschung", status="approved")
+    check("über finds ue-spelling", [r["id"] for r in await db.search("Überraschung")] == [ue])
+    await db.conn.execute("INSERT INTO settings VALUES('a','b')")
+    await db.backup_to(path + ".bak"); await db.conn.commit()
+    import sqlite3
+    check("backup during write is a valid db", sqlite3.connect(path + ".bak").execute("select count(*) from items").fetchone()[0] > 0)
+    mw.config = config2; session.left.add(444); await feed(text(444, "/start i1")); session.left.discard(444); session.clear()
+    await feed(cb(444, "check_sub")); mw.config = config
+    check("deep link survives subscription gate", any("get:1" in (b or "") for c in session.of("SendMessage") for b in buttons(c)))
+    session.clear(); await feed(media(USER, "video", "h2", "x")); check("stray file gets hint", any("Taklif" in t for t in texts(session)))
+    await feed(text(USER, K.BTN_REQUEST)); session.clear(); await feed(media(USER, "video", "h3", "x")); check("wrong step gets hint", any("/cancel" in t for t in texts(session)))
+    orig = db.get_item
+    async def boom(*a): raise RuntimeError("test")
+    db.get_item = boom; session.clear(); await feed(cb(USER, "it:1")); db.get_item = orig
+    check("handler error is reported to user", any("Xatolik" in (c.text or "") for c in session.of("AnswerCallbackQuery")))
+
     print("\nFAILS:", fails)
     await db.close()
 

@@ -29,6 +29,12 @@ def tokens_of(norm: str) -> list[str]:
     return norm.split()[:MAX_TOKENS]
 
 
+def with_folded(norm: str) -> str:
+    """Indeks uchun: 'ueberraschung' so'ziga 'uberraschung' ni ham qo'shadi, shunda 'Überraschung' ham topadi."""
+    extra = [v for token in norm.split() for v in token_variants(token)[1:]]
+    return " ".join([norm, *dict.fromkeys(extra)]) if extra else norm
+
+
 def token_variants(token: str) -> list[str]:
     """'maenner' deb yozilsa 'manner' ham sinab ko'riladi (ae/oe/ue -> a/o/u)."""
     variants = [token]
@@ -57,7 +63,7 @@ def like_patterns(norm: str) -> list[str]:
 
 
 def build_blob(*parts: str | None) -> str:
-    return normalize(" ".join(p for p in parts if p))
+    return with_folded(normalize(" ".join(p for p in parts if p)))
 
 
 def did_you_mean(norm: str, vocabulary: set[str]) -> str | None:

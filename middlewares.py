@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message, TelegramObject
 from config import Config
 from database import Database
 from keyboards import subscribe_kb
-from services import is_subscribed
+from services import PENDING_ITEM, is_subscribed
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +59,9 @@ class UserMiddleware(BaseMiddleware):
                     if event.message:
                         await event.message.answer(text, reply_markup=subscribe_kb(missing))
                 elif isinstance(event, Message):
+                    payload = (event.text or "").removeprefix("/start i")
+                    if (event.text or "").startswith("/start i") and payload.isdigit():
+                        PENDING_ITEM[user.id] = int(payload)
                     await event.answer(text, reply_markup=subscribe_kb(missing))
                 return None
 

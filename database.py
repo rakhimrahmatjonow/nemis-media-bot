@@ -1,11 +1,12 @@
 """SQLite (aiosqlite) + FTS5 qidiruv. Barcha so'rovlar shu faylda."""
+import asyncio
 import os
 import sqlite3
 from typing import Any
 
 import aiosqlite
 
-from textsearch import build_blob, build_match, did_you_mean, like_patterns, normalize
+from textsearch import build_blob, build_match, did_you_mean, like_patterns, normalize, with_folded
 
 ITEM_FIELDS = {
     "category_id", "kind", "file_id", "file_unique_id", "file_name", "file_size", "duration",
@@ -243,11 +244,14 @@ class Database:
     async def get_category_by_slug(self, slug: str) -> dict[str, Any] | None:
         return await self._one("SELECT * FROM categories WHERE slug=?", (slug,))
 
-    async def add_category(self, emoji: str, title: str) -> int:
+    async def add_category(self, emoji: str, title: str) -> int | None:
+        """Yangi bo'lim ID si, bunday bo'lim bor bo'lsa None."""
         row = await self._one("SELECT COALESCE(MAX(position), 0) + 1 AS p FROM categories")
         slug = normalize(title).replace(" ", "-") or f"cat{row['p']}"
+        if await self.get_category_by_slug(slug):
+            return None
         return await self._run(
-            "INSERT OR IGNORE INTO categories(slug, title, emoji, position) VALUES (?,?,?,?)",
+            "INSERT INTO categories(slug, title, emoji, position) VALUES (?,?,?,?)",
             (slug, title, emoji, row["p"]),
         )
 
@@ -264,11 +268,11 @@ class Database:
         if not row:
             return
         stem = os.path.splitext(row["file_name"] or "")[0]
-        title = normalize(row["title"])
-        tags = normalize(row["tags"])
-        caption = normalize(f"{row['caption']} {stem}")
-        transcript = normalize(row["transcript"])
-        glossary = normalize(row["glossary"])
+        title = with_folded(normalize(row["title"]))
+        tags = with_folded(normalize(row["tags"]))
+        caption = with_folded(normalize(f"{row['caption']} {stem}"))
+        transcript = with_folded(normalize(row["transcript"]))
+        glossary = with_folded(normalize(row["glossary"]))
         blob = build_blob(row["title"], row["tags"], row["caption"], stem, row["transcript"], row["glossary"])
         await self.conn.execute("UPDATE items SET search_blob=? WHERE id=?", (blob, item_id))
         await self.conn.execute("DELETE FROM items_fts WHERE rowid=?", (item_id,))
@@ -546,5 +550,14 @@ class Database:
     async def backup_to(self, path: str) -> None:
         if os.path.exists(path):
             os.remove(path)
-        safe = path.replace("'", "''")
-        await self.conn.execute(f"VACUUM INTO '{safe}'")
+        # Alohida ulanish: WAL rejimida oxirgi tasdiqlangan holat o'qiladi va botning ishiga xalaqit bermaydi
+        await asyncio.to_thread(self._copy_db, path)
+
+    def _copy_db(self, path: str) -> None:
+        source = sqlite3.connect(self.path)
+        target = sqlite3.connect(path)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+            source.close()

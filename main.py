@@ -6,12 +6,14 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import BotCommand
 
 from config import load_config
 from database import Database
 from handlers import build_router
 from middlewares import UserMiddleware
 from scheduler import setup_scheduler
+from services import check_channels, notify_admins
 from utils import set_bot_username
 
 logging.basicConfig(
@@ -35,6 +37,19 @@ async def main() -> None:
     set_bot_username(me.username)
     log.info("Bot: @%s", me.username)
 
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Botni boshlash"),
+        BotCommand(command="menu", description="Asosiy menyu"),
+        BotCommand(command="help", description="Yordam"),
+        BotCommand(command="cancel", description="Bekor qilish"),
+    ])
+    broken = await check_channels(bot, config)
+    if broken:
+        await notify_admins(
+            bot, config,
+            f"⚠️ Bot bu kanallarda admin emas, majburiy obuna ishlamaydi: {', '.join(broken)}",
+        )
+
     dp = Dispatcher(storage=MemoryStorage(), db=db, config=config)
     middleware = UserMiddleware(db, config)
     dp.message.outer_middleware(middleware)
@@ -45,7 +60,7 @@ async def main() -> None:
     scheduler.start()
 
     try:
-        await bot.delete_webhook(drop_pending_updates=True)
+        await bot.delete_webhook(drop_pending_updates=False)  # deploy paytida kelgan xabar/kanal postlari yo'qolmasin
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         scheduler.shutdown(wait=False)

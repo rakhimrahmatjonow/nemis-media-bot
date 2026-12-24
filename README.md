@@ -50,7 +50,7 @@ Fayllar kanalda ham saqlanib qoladi — bot tokeni almashsa, qayta yuklash oson.
 4. **Volume qo'shing** (Service → Settings → Volumes), mount path: `/data`. Bu juda muhim: Volume bo'lmasa SQLite baza har deployda o'chib ketadi.
    Bot `/data` papkasi bor bo'lsa bazani o'sha yerga yozadi (yoki `DB_PATH=/data/bot.db` deb belgilang).
 5. Service turi: worker (web port kerak emas). `Procfile` va `railway.json` tayyor.
-6. BotFather'da: `/setinline` (inline rejim uchun), `/setcommands` — `start, help, menu, cancel`.
+6. BotFather'da: `/setinline` ni yoqing (inline qidiruv uchun). Buyruqlar ro'yxatini bot o'zi o'rnatadi.
 
 Muhim eslatmalar:
 - Fayllar Telegram serverida turadi, botda faqat `file_id` saqlanadi. Shuning uchun bot **bir xil token** bilan ishlashi kerak.

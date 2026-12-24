@@ -29,6 +29,15 @@ def _bool(value: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on", "ha"}
 
 
+def _int(name: str, default: int, low: int, high: int) -> int:
+    """Bo'sh yoki noto'g'ri qiymat botni yiqitmaydi: standart qiymat olinadi."""
+    try:
+        value = int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return min(max(value, low), high)
+
+
 def _default_db_path() -> str:
     # Railway Volume odatda /data ga ulanadi. Volume bo'lmasa baza har deployda o'chib ketadi!
     if os.path.isdir("/data"):
@@ -63,8 +72,8 @@ def load_config() -> Config:
         storage_channel_id=int(storage) if storage.lstrip("-").isdigit() else None,
         channel_autopublish=_bool(os.getenv("CHANNEL_AUTOPUBLISH"), True),
         db_path=os.getenv("DB_PATH", "").strip() or _default_db_path(),
-        timezone=os.getenv("TIMEZONE", "Asia/Tashkent").strip(),
-        daily_hour=int(os.getenv("DAILY_HOUR", "9")),
-        admin_link=os.getenv("ADMIN_LINK", "https://t.me/rahmatjonov").strip(),
-        per_page=int(os.getenv("PER_PAGE", "8")),
+        timezone=os.getenv("TIMEZONE", "").strip() or "Asia/Tashkent",
+        daily_hour=_int("DAILY_HOUR", 9, 0, 23),
+        admin_link=os.getenv("ADMIN_LINK", "").strip() or "https://t.me/rahmatjonov",
+        per_page=_int("PER_PAGE", 8, 1, 20),
     )

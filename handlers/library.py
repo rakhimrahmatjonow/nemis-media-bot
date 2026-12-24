@@ -3,7 +3,7 @@ import logging
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InaccessibleMessage, InlineKeyboardMarkup, Message
 
 from config import Config
 from database import Database
@@ -31,6 +31,9 @@ EMPTY_TEXT = "Hozircha bu bo'limda kontent yo'q. Tez orada qo'shiladi 🙂"
 
 
 async def safe_edit(message: Message, text: str, kb: InlineKeyboardMarkup | None = None) -> None:
+    if isinstance(message, InaccessibleMessage):  # eski xabarni tahrirlab bo'lmaydi: yangisini yuboramiz
+        await message.answer(text, reply_markup=kb)
+        return
     try:
         await message.edit_text(text, reply_markup=kb)
     except TelegramBadRequest as exc:
@@ -162,7 +165,7 @@ async def cb_favorites(call: CallbackQuery, db: Database, config: Config) -> Non
 @router.callback_query(F.data.startswith("hl:"))
 async def cb_history(call: CallbackQuery, db: Database, config: Config) -> None:
     text, kb = await render_history(db, config, call.from_user.id, int(call.data.split(":")[1]))
-    if (call.message.text or "").startswith("🕒"):
+    if (getattr(call.message, "text", None) or "").startswith("🕒"):
         await safe_edit(call.message, text, kb)  # tarix ichida sahifalash
     else:
         await call.message.answer(text, reply_markup=kb)  # sozlamalar/saqlanganlardan yangi xabar
@@ -207,6 +210,8 @@ async def cb_favorite(call: CallbackQuery, db: Database, is_admin: bool) -> None
     now_fav = await db.toggle_favorite(call.from_user.id, item["id"])
     await call.answer("⭐ Saqlandi" if now_fav else "Saqlanganlardan olib tashlandi")
     # xabar turiga qarab klaviaturani yangilaymiz (kartochka yoki fayl)
+    if isinstance(call.message, InaccessibleMessage):
+        return
     is_card = False
     if call.message.reply_markup:
         for row in call.message.reply_markup.inline_keyboard:

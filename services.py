@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 _SUB_CACHE: dict[int, tuple[float, bool]] = {}
 SUB_CACHE_TTL = 120.0
 
+# Obuna bo'lmagan odam /start i12 bilan kelsa, obunadan keyin shu kontent ochiladi
+PENDING_ITEM: dict[int, int] = {}
+
 
 # ---------------------------------------------------------------------- obuna
 async def is_subscribed(bot: Bot, config: Config, user_id: int) -> tuple[bool, list[str]]:
@@ -55,6 +58,20 @@ def forget_subscription(user_id: int) -> None:
 
 
 # ---------------------------------------------------------------------- adminlarga xabar
+async def check_channels(bot: Bot, config: Config) -> list[str]:
+    """Bot a'zolikni tekshira olmaydigan kanallar (admin emas yoki nomi noto'g'ri)."""
+    me = await bot.me()
+    broken = []
+    for channel in config.required_channels:
+        try:
+            member = await bot.get_chat_member(chat_id=channel, user_id=me.id)
+            if member.status != ChatMemberStatus.ADMINISTRATOR:
+                broken.append(channel)
+        except (TelegramBadRequest, TelegramForbiddenError):
+            broken.append(channel)
+    return broken
+
+
 async def notify_admins(
     bot: Bot, config: Config, text: str, reply_markup: InlineKeyboardMarkup | None = None
 ) -> None:

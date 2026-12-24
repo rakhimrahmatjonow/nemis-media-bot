@@ -1,9 +1,10 @@
 """Barcha klaviaturalar (reply va inline)."""
 from typing import Any, Callable
+from urllib.parse import quote
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
-from utils import KIND_EMOJI, LEVELS, trim
+from utils import KIND_EMOJI, LEVELS, deep_link, trim
 
 BTN_SEARCH = "🔎 Qidirish"
 BTN_LIBRARY = "📚 Kutubxona"
@@ -26,6 +27,11 @@ Markup = InlineKeyboardMarkup
 
 def _btn(text: str, data: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=text, callback_data=data)
+
+
+def cut_bytes(text: str, limit: int) -> str:
+    """Telegram callback_data limiti 64 BAYT: kirill harfi 2 bayt bo'lgani uchun baytda kesamiz."""
+    return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
 
 
 def main_menu(is_admin: bool) -> ReplyKeyboardMarkup:
@@ -136,7 +142,9 @@ def file_kb(item: dict[str, Any], is_fav: bool) -> Markup:
     if item.get("glossary"):
         row1.append(_btn("🔤 So'zlar", f"gl:{item_id}"))
     rating_row = [_btn(f"{n}⭐", f"rate:{item_id}:{n}") for n in range(1, 6)]
-    share = [InlineKeyboardButton(text="📨 Ulashish", switch_inline_query=trim(item["title"], 40))]
+    # Oddiy havola: BotFather'da inline rejim yoqilmagan bo'lsa ham ishlaydi
+    share_url = f"https://t.me/share/url?url={quote(deep_link(item_id), safe='')}&text={quote(trim(item['title'], 80))}"
+    share = [InlineKeyboardButton(text="📨 Ulashish", url=share_url)]
     return InlineKeyboardMarkup(inline_keyboard=[row1, rating_row, share])
 
 
@@ -175,7 +183,7 @@ def subscribe_kb(channels: list[str]) -> Markup:
 def no_results_kb(suggestion: str | None) -> Markup:
     rows = []
     if suggestion:
-        rows.append([_btn(f"🔁 «{trim(suggestion, 40)}»", f"dym:{trim(suggestion, 40)}")])
+        rows.append([_btn(f"🔁 «{trim(suggestion, 40)}»", "dym:" + cut_bytes(suggestion, 60))])
     rows.append([_btn("🙋 Shuni so'rab yuborish", "rq:new")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

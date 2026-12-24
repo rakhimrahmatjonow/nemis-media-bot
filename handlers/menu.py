@@ -25,12 +25,12 @@ from keyboards import (
     settings_kb,
     subscribe_kb,
 )
-from services import forget_subscription, is_subscribed, send_item_card
+from services import PENDING_ITEM, forget_subscription, is_subscribed, send_item_card
 
 from .admin import send_admin_panel
 from .library import render_categories, render_favorites, render_top, safe_edit
 from .requests import start_request, start_suggest
-from utils import LEVELS, esc
+from utils import LEVELS, bot_username, esc
 
 router = Router(name="menu")
 
@@ -82,7 +82,7 @@ async def cmd_start(
 
 @router.message(Command("help"))
 async def cmd_help(message: Message) -> None:
-    await message.answer(HELP)
+    await message.answer(HELP.replace("@bot_nomi", f"@{bot_username()}"))
 
 
 @router.message(Command("menu"))
@@ -200,7 +200,7 @@ async def cb_set_level(call: CallbackQuery, db: Database, config: Config) -> Non
 
 
 @router.callback_query(F.data == "check_sub")
-async def cb_check_subscription(call: CallbackQuery, config: Config, is_admin: bool) -> None:
+async def cb_check_subscription(call: CallbackQuery, db: Database, config: Config, is_admin: bool) -> None:
     forget_subscription(call.from_user.id)
     ok, missing = await is_subscribed(call.bot, config, call.from_user.id)
     if not ok:
@@ -215,3 +215,6 @@ async def cb_check_subscription(call: CallbackQuery, config: Config, is_admin: b
     await call.message.answer(
         WELCOME.format(name=esc(call.from_user.first_name)), reply_markup=main_menu(is_admin)
     )
+    item = await db.get_item(PENDING_ITEM.pop(call.from_user.id, 0))
+    if item and item["status"] == "approved":
+        await send_item_card(call.bot, call.message.chat.id, db, item, call.from_user.id, is_admin)

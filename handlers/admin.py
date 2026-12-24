@@ -179,10 +179,10 @@ def format_stats(stats: dict[str, Any]) -> str:
             lines.append(f"   {i}. {esc(trim(it['title'], 40))} — {it['downloads']}")
     if stats["top_searches"]:
         lines += ["", "🔎 <b>Ko'p qidirilganlar (30 kun)</b>"]
-        lines.append("   " + ", ".join(f"{esc(s['norm'])} ({s['n']})" for s in stats["top_searches"]))
+        lines.append("   " + ", ".join(f"{esc(trim(s['norm'], 40))} ({s['n']})" for s in stats["top_searches"]))
     if stats["misses"]:
         lines += ["", "❓ <b>Topilmagan qidiruvlar (30 kun)</b> — shularni qo'shsangiz foydali bo'ladi:"]
-        lines.append("   " + ", ".join(f"{esc(s['norm'])} ({s['n']})" for s in stats["misses"]))
+        lines.append("   " + ", ".join(f"{esc(trim(s['norm'], 40))} ({s['n']})" for s in stats["misses"]))
     return "\n".join(lines)
 
 
@@ -329,7 +329,7 @@ async def cb_items(call: CallbackQuery, db: Database, config: Config) -> None:
     pages = pages_count(total, per_page)
     text = f"📦 <b>Kontent</b> — {total} ta\n✅ nashr · 📝 qoralama · ⏳ kutilmoqda"
     kb = admin_list_kb(items, page, pages, "adm:items")
-    if call.message.text and call.message.text.startswith("📦"):
+    if (getattr(call.message, "text", None) or "").startswith("📦"):
         await safe_edit(call.message, text, kb)
     else:
         await call.message.answer(text, reply_markup=kb)
@@ -352,7 +352,7 @@ async def cb_pending(call: CallbackQuery, db: Database, config: Config) -> None:
     pages = pages_count(total, per_page)
     kb = admin_list_kb(items, page, pages, "adm:pend")
     text = f"{label} — {total} ta"
-    if call.message.text and call.message.text.startswith(("⏳", "📝")):
+    if (getattr(call.message, "text", None) or "").startswith(("⏳", "📝")):
         await safe_edit(call.message, text, kb)
     else:
         await call.message.answer(text, reply_markup=kb)
@@ -385,7 +385,7 @@ async def cb_open(call: CallbackQuery, db: Database) -> None:
         return
     categories = await db.list_categories()
     text, kb = build_admin_card(item), admin_item_kb(item, categories)
-    if call.message.text and call.message.text.startswith("🛠"):
+    if (getattr(call.message, "text", None) or "").startswith("🛠"):
         await safe_edit(call.message, text, kb)
     else:
         await call.message.answer(text, reply_markup=kb)

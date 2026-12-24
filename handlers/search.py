@@ -102,3 +102,14 @@ async def cb_did_you_mean(call: CallbackQuery, db: Database, config: Config) -> 
     query = call.data.split(":", 1)[1]
     await call.answer()
     await run_search(call.message, db, config, query, call.from_user.id)
+
+
+@router.message(F.text | F.photo | F.video | F.audio | F.document | F.voice | F.animation | F.video_note | F.sticker)
+async def on_unhandled(message: Message, state: FSMContext) -> None:
+    """Hech bir handler olmagan xabar: jim qolmasdan, nima qilish kerakligini aytamiz."""
+    if await state.get_state():
+        await message.answer("Bu bosqichda boshqa narsa kutilyapti. Yuqoridagi ko'rsatmaga qarang yoki /cancel bosing.")
+    elif message.text:
+        await message.answer("Bunday buyruq yo'q. /help — yordam")
+    else:
+        await message.answer("Fayl ulashmoqchi bo'lsangiz, «📤 Taklif» tugmasini bosing. Qidirish uchun nom yoki so'z yozing.")

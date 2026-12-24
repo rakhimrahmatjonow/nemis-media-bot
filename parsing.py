@@ -67,7 +67,7 @@ def guess_category_slug(media: dict[str, Any] | None, hashtags: list[str]) -> st
 def parse_caption(caption: str | None, media: dict[str, Any] | None) -> dict[str, Any]:
     """Birinchi qator - sarlavha, qolgani - tavsif. #A2 - daraja, #kino/#podcast/... - kategoriya, boshqa # - teglar."""
     caption = (caption or "").strip()
-    hashtags = re.findall(r"#(\w+)", caption, flags=re.UNICODE)
+    hashtags = re.findall(r"(?<!\S)#(\w+)", caption)
 
     level = None
     category_slug_hint = None
@@ -81,7 +81,7 @@ def parse_caption(caption: str | None, media: dict[str, Any] | None) -> dict[str
             tags.append(tag.lower())
 
     # hashtaglarni matndan olib tashlaymiz (ular alohida saqlanadi)
-    cleaned = re.sub(r"(?:^|\s)#\w+", " ", caption, flags=re.UNICODE)
+    cleaned = re.sub(r"(?<!\S)#\w+", "", caption)  # qator chegaralari saqlanadi
     lines = [line.strip() for line in cleaned.splitlines()]
     non_empty = [line for line in lines if line]
 
