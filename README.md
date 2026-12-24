@@ -42,6 +42,12 @@ Matn/subtitr: kartochkada «📃 Matn/subtitr» → `.txt` yoki `.srt` fayl yubo
 Kanalga tashlangan fayllar avtomatik qo'shiladi, kanalda caption'ni tahrirlasangiz botda ham yangilanadi.
 Fayllar kanalda ham saqlanib qoladi — bot tokeni almashsa, qayta yuklash oson.
 
+## Eski botdan ko'chirish
+
+1. Eski xizmatni to'xtating va yangi xizmatga **eski botning** `BOT_TOKEN` ini yozing (fayllar faqat shu token bilan ochiladi).
+2. Admin sifatida botga eski `bot_....db` zaxira faylini yuboring. Foydalanuvchilar, PDF'lar va saqlanganlar ko'chadi.
+3. Qayta yuborsangiz ham takrorlanmaydi. `.db` faylni GitHub'ga yuklamang: unda foydalanuvchilar ma'lumoti bor.
+
 ## Railway'ga joylash
 
 1. Kodni GitHub'ga yuklang (`.env` ni yuklamang).

@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 async def daily_pick(bot: Bot, db: Database) -> None:
     """Har kuni foydalanuvchining darajasiga mos bitta tasodifiy kontentni tavsiya qiladi."""
-    users = await db.notify_user_ids()
+    users = await db.notify_user_ids(seen_days=7)  # uzoq kirmaganlarni bezovta qilmaymiz
     if not users:
         return
     groups: dict[str | None, list[int]] = defaultdict(list)

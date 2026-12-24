@@ -23,6 +23,7 @@ from keyboards import (
     pagination_row,
     request_kb,
 )
+from importer import NotOldDatabase, import_old_database
 from parsing import URL_RE, clean_subtitle_text, extract_media, parse_caption, parse_link_text
 from services import announce_item, broadcast_copy, spawn
 from utils import (
@@ -253,6 +254,30 @@ async def cmd_unban(message: Message, command: CommandObject, db: Database) -> N
         return
     await db.set_banned(int(arg), False)
     await message.answer(f"✅ {arg} blokdan chiqarildi.")
+
+
+# ---------------------------------------------------------------------- eski bazani ko'chirish
+@router.message(StateFilter(None), F.document.file_name.lower().endswith(".db"))
+async def on_old_database(message: Message, db: Database) -> None:
+    if (message.document.file_size or 0) > 20 * 1024 * 1024:
+        await message.answer("Fayl 20 MB dan katta, Telegram botga yuklab olishga ruxsat bermaydi.")
+        return
+    await message.answer("⏳ Eski baza ko'chirilmoqda…")
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "old.db")
+        await message.bot.download(message.document, destination=path)
+        try:
+            result = await import_old_database(db, path)
+        except NotOldDatabase:
+            await message.answer("⚠️ Bu eski bot (german-lms-bot) bazasi emas. Hech narsa o'zgarmadi.")
+            return
+    await message.answer(
+        "✅ <b>Ko'chirildi</b>\n"
+        f"👥 Yangi foydalanuvchi: {result['users']} (bloklangan: {result['banned']})\n"
+        f"📄 Yangi fayl: {result['books']}\n"
+        f"⭐ Saqlangan: {result['favorites']}\n\n"
+        "Endi bitta faylni ochib, «📥 Olish» ishlashini tekshiring."
+    )
 
 
 # ---------------------------------------------------------------------- kontent qo'shish

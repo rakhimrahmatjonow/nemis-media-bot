@@ -270,6 +270,33 @@ async def main():
     db.get_item = boom; session.clear(); await feed(cb(USER, "it:1")); db.get_item = orig
     check("handler error is reported to user", any("Xatolik" in (c.text or "") for c in session.of("AnswerCallbackQuery")))
 
+    # 17. eski bazadan ko'chirish (sun'iy ma'lumot)
+    import sqlite3 as sq
+    old = path + ".old.db"; o = sq.connect(old)
+    o.executescript("""
+    CREATE TABLE users(user_id INTEGER, full_name TEXT, username TEXT, is_blocked INTEGER, last_activity_date TEXT, joined_at TEXT);
+    CREATE TABLE categories(id INTEGER, name TEXT, parent_id INTEGER, type TEXT, sort_order INTEGER);
+    CREATE TABLE books(id INTEGER, category_id INTEGER, title TEXT, file_id TEXT, caption TEXT, upload_date TEXT, views INTEGER, sort_order INTEGER);
+    CREATE TABLE user_progress(user_id INTEGER, level TEXT); CREATE TABLE saved_books(user_id INTEGER, book_id INTEGER, saved_at TEXT);
+    INSERT INTO users VALUES(901,'Ali','ali',0,'2020-01-01','2020-01-01 10:00:00'),(902,'Vali',NULL,1,'2020-01-01','2020-01-01 10:00:00');
+    INSERT INTO categories VALUES(1,'📚 Grammatika',NULL,'darslik',1),(2,'A1',1,'darslik',1),(3,'1-dars',2,'darslik',1),(4,'2-dars',2,'darslik',2),(5,'sprechen mavzulari',NULL,'darslik',2);
+    INSERT INTO books VALUES(1,3,'1-Dars','old1','📚 1-BO’LIM: ALIFBO\n\nTovushlar','2026-11-24',272,0),(2,4,'2-Dars','old2','x','2026-11-24',5,0),(3,5,'Telc','old3','y','2026-11-24',1,0);
+    INSERT INTO user_progress VALUES(901,'B1'),(901,'A1'); INSERT INTO saved_books VALUES(901,1,'2026-11-25');
+    """); o.commit(); o.close()
+    session.file_bytes = open(old, "rb").read(); session.clear()
+    await feed(media(ADMIN, "document", "olddb", None, name="bot_old.db"))
+    lst = {r["file_id"]: r for r in (await db.list_items(limit=99))[0]}
+    check("import: report", any("Ko'chirildi" in t for t in texts(session)), texts(session))
+    check("import: title, level, category, views", lst["old1"]["title"] == "1-Dars: ALIFBO" and lst["old1"]["level"] == "A1" and lst["old1"]["cat_slug"] == "darslik" and lst["old1"]["downloads"] == 272, lst["old1"])
+    check("import: order and own category", lst["old1"]["id"] > lst["old2"]["id"] and lst["old3"]["cat_title"] == "Sprechen mavzulari")
+    check("import: user level, ban, favorite", (await db.get_user(901))["level"] == "B1" and (await db.get_user(902))["banned"] == 1 and await db.is_favorite(901, lst["old1"]["id"]))
+    check("import: idle user skipped by daily pick, reached by broadcast", 901 not in [u["user_id"] for u in await db.notify_user_ids(7)] and 901 in await db.all_active_user_ids())
+    n = (await db.list_items())[1]; await feed(media(ADMIN, "document", "olddb", None, name="bot_old.db"))
+    check("import: repeat adds nothing", (await db.list_items())[1] == n and (await db.get_item(lst["old1"]["id"]))["downloads"] == 272)
+    session.file_bytes = b"not a database"; session.clear(); await feed(media(ADMIN, "document", "bad", None, name="x.db"))
+    check("import: wrong file refused", any("bazasi emas" in t for t in texts(session)), texts(session))
+    session.clear(); await feed(media(USER, "document", "bad2", None, name="x.db")); check("import: admin only", not any("ko'chiril" in t for t in texts(session)))
+
     print("\nFAILS:", fails)
     await db.close()
 

@@ -223,10 +223,12 @@ class Database:
         rows = await self._all("SELECT user_id FROM users WHERE active=1 AND banned=0")
         return [r["user_id"] for r in rows]
 
-    async def notify_user_ids(self) -> list[dict[str, Any]]:
-        return await self._all(
-            "SELECT user_id, level FROM users WHERE active=1 AND banned=0 AND notify=1"
-        )
+    async def notify_user_ids(self, seen_days: int | None = None) -> list[dict[str, Any]]:
+        """Xabarnoma yoqqanlar. seen_days berilsa, faqat shu kunlar ichida botga kirganlar."""
+        sql = "SELECT user_id, level FROM users WHERE active=1 AND banned=0 AND notify=1"
+        if seen_days is None:
+            return await self._all(sql)
+        return await self._all(sql + " AND last_seen >= datetime('now', ?)", (f"-{seen_days} days",))
 
     # ------------------------------------------------------------------ kategoriyalar
     async def list_categories(self) -> list[dict[str, Any]]:
