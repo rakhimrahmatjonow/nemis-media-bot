@@ -1,0 +1,60 @@
+"""Nemis tili media-kutubxona boti: kirish nuqtasi."""
+import asyncio
+import logging
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
+
+from config import load_config
+from database import Database
+from handlers import build_router
+from middlewares import UserMiddleware
+from scheduler import setup_scheduler
+from utils import set_bot_username
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+log = logging.getLogger("main")
+
+
+async def main() -> None:
+    config = load_config()
+    if not config.admin_ids:
+        log.warning("ADMIN_IDS bo'sh! Admin panel ishlamaydi. Railway Variables'ga ADMIN_IDS qo'shing.")
+
+    db = Database(config.db_path)
+    await db.connect()
+    log.info("Baza: %s", config.db_path)
+
+    bot = Bot(token=config.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    me = await bot.get_me()
+    set_bot_username(me.username)
+    log.info("Bot: @%s", me.username)
+
+    dp = Dispatcher(storage=MemoryStorage(), db=db, config=config)
+    middleware = UserMiddleware(db, config)
+    dp.message.outer_middleware(middleware)
+    dp.callback_query.outer_middleware(middleware)
+    dp.include_router(build_router())
+
+    scheduler = setup_scheduler(bot, db, config)
+    scheduler.start()
+
+    try:
+        await bot.delete_webhook(drop_pending_updates=True)
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        scheduler.shutdown(wait=False)
+        await bot.session.close()
+        await db.close()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except (KeyboardInterrupt, SystemExit):
+        log.info("To'xtatildi.")
