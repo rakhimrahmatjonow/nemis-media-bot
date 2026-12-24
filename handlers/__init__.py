@@ -3,7 +3,7 @@ import logging
 from aiogram import Router
 from aiogram.types import ErrorEvent
 
-from . import admin, channel, inline, library, menu, requests, search
+from . import admin, channel, inline, library, menu, requests, required, search
 
 
 log = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ def build_router() -> Router:
     root.include_router(menu.router)
     root.include_router(requests.router)
     root.include_router(admin.router)
+    root.include_router(required.router)
     root.include_router(channel.router)
     root.include_router(library.router)
     root.include_router(inline.router)

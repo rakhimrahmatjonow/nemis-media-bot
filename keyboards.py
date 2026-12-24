@@ -170,14 +170,45 @@ def settings_kb(user: dict[str, Any], admin_link: str) -> Markup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def subscribe_kb(channels: list[str]) -> Markup:
+def channel_icon(url: str) -> str:
+    if not url.startswith("https://t.me/"):
+        return "🔗"
+    name = url.removeprefix("https://t.me/").split("?")[0].split("/")[0]
+    return "🤖" if name.lower().endswith("bot") else "📢"
+
+
+def subscribe_kb(channels: list[dict[str, Any]]) -> Markup:
     rows = [
-        [InlineKeyboardButton(text=f"📢 {ch}", url=f"https://t.me/{ch.lstrip('@')}")]
-        for ch in channels
-        if ch.startswith("@")
+        [InlineKeyboardButton(text=f"{channel_icon(c['url'])} {trim(c['title'], 50)}", url=c["url"])] for c in channels
     ]
-    rows.append([_btn("✅ Tekshirish", "check_sub")])
+    # Bot tekshira olmaydigan, aynan shu xabarda ko'rsatilgan havolalar: bosilganda ularga ishonamiz
+    trusted = ".".join(str(c["id"]) for c in channels if c["trust"])
+    rows.append([_btn("✅ Obuna bo'ldim", f"check_sub:{trusted}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def channels_kb(channels: list[dict[str, Any]]) -> Markup:
+    rows = [
+        [_btn(f"{channel_icon(c['url']) if c['active'] else '⏸'} {trim(c['title'], 40)}", f"ch:open:{c['id']}")]
+        for c in channels
+    ]
+    rows.append([_btn("➕ Qo'shish", "ch:add"), _btn("👁 Ko'rib chiqish", "ch:preview")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def channel_card_kb(channel: dict[str, Any]) -> Markup:
+    cid = channel["id"]
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔗 Havolani ochish", url=channel["url"])],
+        [_btn("✏️ Nomi", f"ch:name:{cid}"), _btn("⏸ To'xtatish" if channel["active"] else "▶️ Yoqish", f"ch:toggle:{cid}")],
+        [_btn("🗑 O'chirish", f"ch:del:{cid}"), _btn("⬅️ Ro'yxat", "adm:ch")],
+    ])
+
+
+def channel_delete_kb(channel_id: int) -> Markup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [_btn("🗑 Ha, o'chirilsin", f"ch:delok:{channel_id}"), _btn("↩️ Bekor", f"ch:open:{channel_id}")]
+    ])
 
 
 def no_results_kb(suggestion: str | None) -> Markup:
@@ -199,6 +230,7 @@ def admin_panel_kb(autopublish: bool) -> Markup:
         [_btn("📊 Statistika", "adm:stats"), _btn("📦 Kontent", "adm:items:0")],
         [_btn("🙋 So'rovlar", "adm:req:0"), _btn("⏳ Kutayotganlar", "adm:pend:0")],
         [_btn("📣 Hammaga xabar", "adm:bc"), _btn("💾 Bazani olish", "adm:db")],
+        [_btn("📢 Majburiy kanallar", "adm:ch")],
         [_btn(f"⚡ Avto-nashr: {'ON' if autopublish else 'OFF'}", "adm:auto")],
         [_btn("❓ Qo'llanma", "adm:help")],
     ]

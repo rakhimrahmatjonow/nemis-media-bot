@@ -9,7 +9,8 @@ from aiogram.client.session.base import BaseSession
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.methods import (GetMe, SendMessage, GetChatMember, GetFile)
-from aiogram.types import Message, User, Chat, ChatMemberMember, ChatMemberLeft, File, MessageId
+from aiogram.types import Message, User, Chat, ChatMemberMember, ChatMemberLeft, ChatMemberAdministrator, ChatFullInfo, File, MessageId
+from aiogram.exceptions import TelegramBadRequest
 
 from config import Config
 from database import Database
@@ -22,7 +23,7 @@ ADMIN, USER, CH = 111, 222, -1001
 
 class FakeSession(BaseSession):
     def __init__(self):
-        super().__init__(); self.calls = []; self.file_bytes = b""; self.left = set(); self.mid = 1000
+        super().__init__(); self.calls = []; self.file_bytes = b""; self.left = set(); self.admin_in = set(); self.chats = {}; self.bad_url = None; self.mid = 1000
     async def close(self): pass
     async def stream_content(self, url, headers=None, timeout=30, chunk_size=65536, raise_for_status=True):
         yield self.file_bytes
@@ -31,10 +32,17 @@ class FakeSession(BaseSession):
         name = type(method).__name__
         self.mid += 1
         if name == "GetMe": return User(id=999, is_bot=True, first_name="bot", username="testbot")
+        if name == "GetChatMember" and method.user_id == 1:  # botning o'zi
+            if str(method.chat_id) not in self.admin_in: raise TelegramBadRequest(method=method, message="member list is inaccessible")
+            return ChatMemberAdministrator.model_construct(status="administrator")
+        if name == "GetChat":
+            if str(method.chat_id) not in self.chats: raise TelegramBadRequest(method=method, message="chat not found")
+            return ChatFullInfo.model_construct(**{"username": None, "invite_link": None, "type": "channel", **self.chats[str(method.chat_id)]})
         if name == "GetChatMember":
             if method.user_id in self.left: return ChatMemberLeft(user=User(id=method.user_id, is_bot=False, first_name="x"))
             return ChatMemberMember(user=User(id=method.user_id, is_bot=False, first_name="x"))
         if name == "GetFile": return File(file_id=method.file_id, file_unique_id="u", file_path="p")
+        if self.bad_url and self.bad_url in str(getattr(method, "reply_markup", "")): raise TelegramBadRequest(method=method, message="BUTTON_URL_INVALID")
         if name == "CopyMessage": return MessageId(message_id=self.mid)
         if name.startswith(("Send", "Edit")) and name not in ("EditMessageReplyMarkup",):
             return Message(message_id=self.mid, date=int(time.time()), chat=Chat(id=getattr(method, "chat_id", 1), type="private"))
@@ -225,15 +233,18 @@ async def main():
     await feed(cb(ADMIN, "ad:delok:3")); check("delete item", await db.get_item(3) is None)
 
     # 14. subscription gate
-    config2 = Config(**{**config.__dict__, "required_channels": ["@rahim_deutsch"]})
-    mw.config = config2
+    import subscription as SUB
+    session.admin_in = {"-1009"}; session.chats = {"@rahim_deutsch": {"id": -1009, "title": "Rahim Deutsch", "username": "rahim_deutsch"}}
+    seeded = Config(**{**config.__dict__, "required_channels": ["@rahim_deutsch"]})
+    await SUB.seed_channels(bot, db, seeded); await SUB.seed_channels(bot, db, seeded)
+    rd = await db.list_channels(); check("env channel seeded once", len(rd) == 1 and rd[0]["chat"] == "-1009" and rd[0]["title"] == "Rahim Deutsch", rd)
     session.left.add(333); session.clear()
     await feed(text(333, "salom"))
     check("unsubscribed user gets gate", any("obuna" in t for t in texts(session)) and not any("natija" in t for t in texts(session)), texts(session))
 
     session.left.discard(333); session.clear(); await feed(cb(333, "check_sub"))
     check("check_sub passes after joining", any("Salom" in t for t in texts(session)) , texts(session))
-    mw.config = config
+    await db.update_channel(1, active=0); SUB.forget_subscription()
     # 15. scheduler jobs
     import scheduler
     session.clear(); await scheduler.daily_pick(bot, db); check("daily pick sends", len(session.of("SendMessage")) >= 1)
@@ -260,8 +271,8 @@ async def main():
     await db.backup_to(path + ".bak"); await db.conn.commit()
     import sqlite3
     check("backup during write is a valid db", sqlite3.connect(path + ".bak").execute("select count(*) from items").fetchone()[0] > 0)
-    mw.config = config2; session.left.add(444); await feed(text(444, "/start i1")); session.left.discard(444); session.clear()
-    await feed(cb(444, "check_sub")); mw.config = config
+    await db.update_channel(1, active=1); SUB.forget_subscription(); session.left.add(444); await feed(text(444, "/start i1")); session.left.discard(444); session.clear()
+    await feed(cb(444, "check_sub")); await db.update_channel(1, active=0); SUB.forget_subscription()
     check("deep link survives subscription gate", any("get:1" in (b or "") for c in session.of("SendMessage") for b in buttons(c)))
     session.clear(); await feed(media(USER, "video", "h2", "x")); check("stray file gets hint", any("Taklif" in t for t in texts(session)))
     await feed(text(USER, K.BTN_REQUEST)); session.clear(); await feed(media(USER, "video", "h3", "x")); check("wrong step gets hint", any("/cancel" in t for t in texts(session)))
@@ -296,6 +307,57 @@ async def main():
     session.file_bytes = b"not a database"; session.clear(); await feed(media(ADMIN, "document", "bad", None, name="x.db"))
     check("import: wrong file refused", any("bazasi emas" in t for t in texts(session)), texts(session))
     session.clear(); await feed(media(USER, "document", "bad2", None, name="x.db")); check("import: admin only", not any("ko'chiril" in t for t in texts(session)))
+
+    # 18. majburiy kanallar admin paneldan
+    P = SUB.parse_channel_input
+    check("parse @channel", P("@my_kanal") == {"chat": "@my_kanal", "url": "https://t.me/my_kanal", "title": "@my_kanal", "custom_title": ""}, P("@my_kanal"))
+    r = P("https://t.me/prufling_bot?start=ref_5 Prüfling – imtihon"); check("parse bot referral keeps link and name", r["chat"] is None and r["url"] == "https://t.me/prufling_bot?start=ref_5" and r["custom_title"] == "Prüfling – imtihon", r)
+    check("parse without https", P("t.me/kanal_x")["url"] == "https://t.me/kanal_x"); check("parse post link", P("https://t.me/kanal_x/15")["url"] == "https://t.me/kanal_x")
+    r = P("-1001234567 https://t.me/+AbC_d"); check("parse private id + invite", r["chat"] == "-1001234567" and r["url"] == "https://t.me/+AbC_d", r)
+    check("parse website", P("https://instagram.com/rahim.deutsch")["chat"] is None); check("parse garbage", P("salom") is None and P("") is None)
+
+    async def gate(i):
+        session.clear(); await feed(text(i, K.BTN_LIBRARY)); m = session.of("SendMessage")
+        return next((b for c in m for b in buttons(c) if b and b.startswith("check_sub")), None), [b for c in m for b in buttons(c) if b]
+    session.clear(); await feed(text(ADMIN, K.BTN_ADMIN)); check("panel has channels button", any("adm:ch" == b for c in session.of("SendMessage") for b in buttons(c)))
+    await feed(cb(ADMIN, "adm:ch")); await feed(cb(ADMIN, "ch:add")); await feed(text(ADMIN, "https://t.me/prufling_bot?start=ref_5 Prüfling"))
+    bot_ch = (await db.list_channels())[-1]; check("bot link added", bot_ch["title"] == "Prüfling" and bot_ch["chat"] is None, bot_ch)
+    data, bs = await gate(501); check("trust link shown", "https://t.me/prufling_bot?start=ref_5" in bs and data == f"check_sub:{bot_ch['id']}", bs)
+    data2, _ = await gate(501); check("still gated until pressed", data2 == data)
+    session.clear(); await feed(cb(501, data)); check("user's word is trusted", any("Salom" in t for t in texts(session)), texts(session))
+    SUB.forget_subscription(); check("trust link shown only once", (await gate(501))[0] is None); check("ack counted", await db.count_acks(bot_ch["id"]) == 1)
+    check("other user still sees it", (await gate(502))[0] == data)
+    # aralash: tekshiriladigan kanal + ishonch havolasi
+    await feed(cb(ADMIN, "ch:toggle:1")); check("toggle on", (await db.get_channel(1))["active"] == 1); session.left.add(503)
+    data, bs = await gate(503); check("mixed gate shows both", data == f"check_sub:{bot_ch['id']}" and "https://t.me/rahim_deutsch" in bs, bs)
+    session.clear(); await feed(cb(503, data)); al = session.of("AnswerCallbackQuery")[-1]; ed = session.of("EditMessageText")[-1]
+    check("real channel is not taken on trust", "Rahim Deutsch" in al.text and "https://t.me/rahim_deutsch" in buttons(ed) and not any("prufling" in (b or "") for b in buttons(ed)), al)
+    session.left.discard(503); session.clear(); await feed(cb(503, "check_sub:")); check("passes after really joining", any("Salom" in t for t in texts(session)))
+    session.left.add(503); SUB.forget_subscription(); check("leaving a checked channel gates again", (await gate(503))[0] == "check_sub:")
+    # bot adminlikdan chiqsa: bir martalik ishonch, qaytsa: tekshiruv
+    session.admin_in.clear(); SUB._ADMIN_CACHE.clear(); SUB.forget_subscription(); data, _ = await gate(503); check("bot lost admin -> trust mode", data == "check_sub:1", data)
+    await feed(cb(503, data)); session.admin_in.add("-1009"); SUB._ADMIN_CACHE.clear(); SUB.forget_subscription(); check("bot admin again -> checked", (await gate(503))[0] == "check_sub:")
+    # Telegram vaqtincha ishlamasa foydalanuvchi to'silmaydi
+    from aiogram.exceptions import TelegramNetworkError
+    real = session.make_request
+    async def flaky(b, m, timeout=None):
+        if type(m).__name__ == "GetChatMember": raise TelegramNetworkError(method=m, message="timeout")
+        return await real(b, m, timeout)
+    session.make_request = flaky; SUB._ADMIN_CACHE.clear(); SUB.forget_subscription(); await db.ack_channels(504, [bot_ch["id"]]); session.left.add(504); check("network error does not lock users out", (await gate(504))[0] is None)
+    session.make_request = real; SUB._ADMIN_CACHE.clear(); SUB.forget_subscription()
+    # dublikat, forward, yopiq kanal, yaroqsiz havola
+    await feed(cb(ADMIN, "ch:add")); session.clear(); await feed(text(ADMIN, "@rahim_deutsch")); check("duplicate refused", any("allaqachon" in t for t in texts(session)) and len(await db.list_channels()) == 2)
+    session.chats["-10077"] = {"id": -10077, "title": "Yopiq", "invite_link": "https://t.me/+zzz"}
+    fw = msg(ADMIN, ADMIN, text="post"); fw["message"]["forward_origin"] = {"type": "channel", "date": 1, "chat": {"id": -10077, "type": "channel", "title": "Yopiq"}, "message_id": 3}
+    await feed(fw); pv = (await db.list_channels())[-1]; check("forwarded private channel added", pv["chat"] == "-10077" and pv["url"] == "https://t.me/+zzz", pv)
+    session.bad_url = "https://yaroqsiz.x"; await feed(cb(ADMIN, "ch:add")); session.clear(); await feed(text(ADMIN, "https://yaroqsiz.x")); session.bad_url = None
+    check("url refused by Telegram is not kept", len(await db.list_channels()) == 3 and any("qabul qilmadi" in t for t in texts(session)), texts(session)); await feed(text(ADMIN, "/cancel"))
+    await feed(cb(ADMIN, f"ch:name:{pv['id']}")); await feed(text(ADMIN, "Yangi nom")); check("rename", (await db.get_channel(pv["id"]))["title"] == "Yangi nom")
+    session.clear(); await feed(cb(ADMIN, "ch:preview")); check("preview", any("ko'radi" in t for t in texts(session)))
+    await feed(cb(ADMIN, f"ch:del:{pv['id']}")); await feed(cb(ADMIN, f"ch:delok:{pv['id']}")); check("delete", await db.get_channel(pv["id"]) is None)
+    session.clear(); await feed(cb(ADMIN, f"ch:open:{pv['id']}")); check("deleted channel button answers", session.of("AnswerCallbackQuery")[-1].show_alert)
+    await db.ack_channels(USER, [bot_ch["id"]]); await feed(cb(USER, "ch:delok:1")); check("only admin can delete", await db.get_channel(1) is not None)
+    check("admin is never gated", (await gate(ADMIN))[0] is None)
 
     print("\nFAILS:", fails)
     await db.close()

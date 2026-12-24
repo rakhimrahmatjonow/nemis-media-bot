@@ -109,6 +109,21 @@ CREATE TABLE IF NOT EXISTS searches (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS channels (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat     TEXT,                       -- a'zolikni tekshirish uchun ID/@nom; bot yoki sayt bo'lsa NULL
+    url      TEXT NOT NULL,
+    title    TEXT NOT NULL,
+    active   INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS channel_acks (  -- «Obuna bo'ldim» deganlar (bot tekshira olmaydigan havolalar)
+    user_id    INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, channel_id)
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -229,6 +244,41 @@ class Database:
         if seen_days is None:
             return await self._all(sql)
         return await self._all(sql + " AND last_seen >= datetime('now', ?)", (f"-{seen_days} days",))
+
+    # ------------------------------------------------------------------ majburiy kanallar
+    async def list_channels(self, active_only: bool = False) -> list[dict[str, Any]]:
+        return await self._all(f"SELECT * FROM channels{' WHERE active=1' if active_only else ''} ORDER BY id")
+
+    async def get_channel(self, channel_id: int) -> dict[str, Any] | None:
+        return await self._one("SELECT * FROM channels WHERE id=?", (channel_id,))
+
+    async def add_channel(self, chat: str | None, url: str, title: str) -> int:
+        return await self._run("INSERT INTO channels(chat, url, title) VALUES (?,?,?)", (chat, url, title))
+
+    async def update_channel(self, channel_id: int, *, title: str | None = None, active: int | None = None) -> None:
+        await self._run(
+            "UPDATE channels SET title=COALESCE(?, title), active=COALESCE(?, active) WHERE id=?",
+            (title, active, channel_id),
+        )
+
+    async def delete_channel(self, channel_id: int) -> None:
+        await self.conn.execute("DELETE FROM channel_acks WHERE channel_id=?", (channel_id,))
+        await self._run("DELETE FROM channels WHERE id=?", (channel_id,))
+
+    async def acked_channels(self, user_id: int) -> set[int]:
+        rows = await self._all("SELECT channel_id FROM channel_acks WHERE user_id=?", (user_id,))
+        return {r["channel_id"] for r in rows}
+
+    async def ack_channels(self, user_id: int, channel_ids: list[int]) -> None:
+        await self.conn.executemany(
+            "INSERT OR IGNORE INTO channel_acks(user_id, channel_id) SELECT ?, id FROM channels WHERE id=?",
+            [(user_id, cid) for cid in channel_ids],
+        )
+        await self.conn.commit()
+
+    async def count_acks(self, channel_id: int) -> int:
+        row = await self._one("SELECT COUNT(*) AS n FROM channel_acks WHERE channel_id=?", (channel_id,))
+        return row["n"]
 
     # ------------------------------------------------------------------ kategoriyalar
     async def list_categories(self) -> list[dict[str, Any]]:

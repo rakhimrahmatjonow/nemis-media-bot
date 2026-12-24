@@ -25,12 +25,13 @@ from keyboards import (
     settings_kb,
     subscribe_kb,
 )
-from services import PENDING_ITEM, forget_subscription, is_subscribed, send_item_card
+from services import send_item_card
+from subscription import GATE_TEXT, PENDING_ITEM, forget_subscription, missing_channels
 
 from .admin import send_admin_panel
 from .library import render_categories, render_favorites, render_top, safe_edit
 from .requests import start_request, start_suggest
-from utils import LEVELS, bot_username, esc
+from utils import LEVELS, bot_username, esc, trim
 
 router = Router(name="menu")
 
@@ -199,13 +200,19 @@ async def cb_set_level(call: CallbackQuery, db: Database, config: Config) -> Non
         await safe_edit(call.message, "Daraja tanlanmadi. Istasangiz keyin ⚙️ Sozlamalardan tanlaysiz.", None)
 
 
-@router.callback_query(F.data == "check_sub")
-async def cb_check_subscription(call: CallbackQuery, db: Database, config: Config, is_admin: bool) -> None:
-    forget_subscription(call.from_user.id)
-    ok, missing = await is_subscribed(call.bot, config, call.from_user.id)
-    if not ok:
-        await call.answer("Hali hamma kanalga obuna bo'lmagansiz.", show_alert=True)
-        await safe_edit(call.message, "📢 Quyidagi kanallarga obuna bo'ling, so'ng «Tekshirish» ni bosing:", subscribe_kb(missing))
+@router.callback_query(F.data.startswith("check_sub"))
+async def cb_check_subscription(call: CallbackQuery, db: Database, is_admin: bool) -> None:
+    """«Obuna bo'ldim»: tekshirib bo'lmaydigan havolalarga ishonamiz, qolganlarini haqiqatan tekshiramiz."""
+    user_id = call.from_user.id
+    trusted = [int(x) for x in call.data.partition(":")[2].split(".") if x.isdigit()]
+    if trusted and not is_admin:
+        await db.ack_channels(user_id, trusted)
+    forget_subscription(user_id)
+    missing = [] if is_admin else await missing_channels(call.bot, db, user_id)
+    if missing:
+        names = ", ".join(trim(c["title"], 30) for c in missing)
+        await call.answer(trim(f"Hali obuna bo'lmagansiz: {names}", 190), show_alert=True)
+        await safe_edit(call.message, GATE_TEXT, subscribe_kb(missing))
         return
     await call.answer("Rahmat! ✅")
     try:

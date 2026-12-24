@@ -49,7 +49,7 @@ def _default_db_path() -> str:
 class Config:
     bot_token: str
     admin_ids: list[int]
-    required_channels: list[str]  # majburiy obuna kanallari, masalan ["@rahim_deutsch"]
+    required_channels: list[str]  # faqat birinchi ishga tushishda bazaga o'tadi, keyin admin paneldan boshqariladi
     storage_channel_id: int | None  # ombor kanal (ixtiyoriy): shu yerga tashlangan fayllar avtomatik qo'shiladi
     channel_autopublish: bool
     db_path: str

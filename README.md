@@ -42,6 +42,15 @@ Matn/subtitr: kartochkada «📃 Matn/subtitr» → `.txt` yoki `.srt` fayl yubo
 Kanalga tashlangan fayllar avtomatik qo'shiladi, kanalda caption'ni tahrirlasangiz botda ham yangilanadi.
 Fayllar kanalda ham saqlanib qoladi — bot tokeni almashsa, qayta yuklash oson.
 
+## Majburiy kanallar
+
+Admin panel → **📢 Majburiy kanallar**: qo'shish, nomini o'zgartirish, vaqtincha to'xtatish, o'chirish, ko'rib chiqish.
+
+- Bot kanalda **admin** bo'lsa, a'zolik haqiqatan tekshiriladi.
+- Bot admin bo'lmasa (boshqa bot, referal havola, begona kanal, sayt), havola har kimga **bir marta** ko'rsatiladi va «Obuna bo'ldim» desa ishoniladi.
+- Botni keyinroq admin qilsangiz, tekshiruv 5 daqiqa ichida o'zi yoqiladi.
+- `REQUIRED_CHANNELS` faqat birinchi ishga tushishda o'qiladi.
+
 ## Eski botdan ko'chirish
 
 1. Eski xizmatni to'xtating va yangi xizmatga **eski botning** `BOT_TOKEN` ini yozing (fayllar faqat shu token bilan ochiladi).
@@ -61,7 +70,6 @@ Fayllar kanalda ham saqlanib qoladi — bot tokeni almashsa, qayta yuklash oson.
 Muhim eslatmalar:
 - Fayllar Telegram serverida turadi, botda faqat `file_id` saqlanadi. Shuning uchun bot **bir xil token** bilan ishlashi kerak.
 - Bot 20 MB dan katta faylni yuklab ola olmaydi, lekin foydalanuvchi/admin yuborgan faylni `file_id` orqali qayta yubora oladi (2 GB gacha).
-- Kanalga majburiy obuna ishlashi uchun bot o'sha kanalda admin bo'lishi kerak.
 - Zaxira nusxa har kuni 03:30 da (Toshkent) adminlarga yuboriladi; `/admin → 💾 Bazani olish` ham bor.
 
 ## Fayllar
@@ -73,10 +81,12 @@ database.py      SQLite + FTS5 qidiruv
 textsearch.py    matnni normallashtirish (ä→a, ß→ss, ...)
 parsing.py       caption/fayl tahlili
 keyboards.py     tugmalar
-services.py      fayl yuborish, obuna, ommaviy yuborish
+services.py      fayl yuborish, ommaviy yuborish
+subscription.py  majburiy kanallar va havolalar
+importer.py      eski bot bazasini ko'chirish
 middlewares.py   foydalanuvchi + majburiy obuna
 scheduler.py     kunlik tavsiya, zaxira
-handlers/        menu, library, search, inline, requests, admin, channel
+handlers/        menu, library, search, inline, requests, admin, required, channel
 tests/           test_core.py, test_flow.py (tarmoqsiz sinov)
 ```
 

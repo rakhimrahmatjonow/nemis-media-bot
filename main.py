@@ -8,12 +8,12 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BotCommand
 
-from config import load_config
+from config import Config, load_config
 from database import Database
 from handlers import build_router
 from middlewares import UserMiddleware
 from scheduler import setup_scheduler
-from services import check_channels, notify_admins
+from subscription import seed_channels
 from utils import set_bot_username
 
 logging.basicConfig(
@@ -31,7 +31,14 @@ async def main() -> None:
     db = Database(config.db_path)
     await db.connect()
     log.info("Baza: %s", config.db_path)
+    try:
+        await run(config, db)
+    finally:
+        # Baza yopilmasa jarayon osilib qoladi va Railway botni qayta ishga tushira olmaydi
+        await db.close()
 
+
+async def run(config: Config, db: Database) -> None:
     bot = Bot(token=config.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     me = await bot.get_me()
     set_bot_username(me.username)
@@ -43,12 +50,7 @@ async def main() -> None:
         BotCommand(command="help", description="Yordam"),
         BotCommand(command="cancel", description="Bekor qilish"),
     ])
-    broken = await check_channels(bot, config)
-    if broken:
-        await notify_admins(
-            bot, config,
-            f"⚠️ Bot bu kanallarda admin emas, majburiy obuna ishlamaydi: {', '.join(broken)}",
-        )
+    await seed_channels(bot, db, config)
 
     dp = Dispatcher(storage=MemoryStorage(), db=db, config=config)
     middleware = UserMiddleware(db, config)
@@ -65,7 +67,6 @@ async def main() -> None:
     finally:
         scheduler.shutdown(wait=False)
         await bot.session.close()
-        await db.close()
 
 
 if __name__ == "__main__":
