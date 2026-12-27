@@ -3,6 +3,7 @@ import logging
 from typing import Any, Awaitable, Callable
 
 from aiogram import BaseMiddleware
+from aiogram.enums import ChatType
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 from config import Config
@@ -24,11 +25,17 @@ class UserMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
+        # Bot faqat shaxsiy chatda ishlaydi. Bu tekshiruv birinchi turishi shart: anonim admin va kanal
+        # nomidan yozilgan guruh xabarlarida from_user.is_bot=True bo'ladi.
+        message = event.message if isinstance(event, CallbackQuery) else event
+        chat = getattr(message, "chat", None)
+        if chat is not None and chat.type != ChatType.PRIVATE:
+            if isinstance(event, CallbackQuery):
+                await event.answer("Botdan shaxsiy chatda foydalaning.", show_alert=True)
+            return None
         user = getattr(event, "from_user", None)
         if user is None or user.is_bot:
-            return await handler(event, data)
-        if isinstance(event, Message) and event.chat.type != "private":
-            return None  # guruhlarda ishlamaymiz
+            return None
 
         is_admin = user.id in self.config.admin_ids
         is_new = await self.db.upsert_user(user.id, user.full_name, user.username)

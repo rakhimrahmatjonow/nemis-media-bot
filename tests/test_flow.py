@@ -308,6 +308,22 @@ async def main():
     check("import: wrong file refused", any("bazasi emas" in t for t in texts(session)), texts(session))
     session.clear(); await feed(media(USER, "document", "bad2", None, name="x.db")); check("import: admin only", not any("ko'chiril" in t for t in texts(session)))
 
+    # 17b. guruhlarda bot jim turadi
+    def group(frm, txt, **extra):
+        u = msg(-10055, 1, text=txt, **extra); u["message"]["chat"] = {"id": -10055, "type": "supergroup", "title": "G"}; u["message"]["from"] = frm
+        if txt.startswith("/"): u["message"]["entities"] = [{"type": "bot_command", "offset": 0, "length": len(txt)}]
+        return u
+    anon = {"id": 1087968824, "is_bot": True, "first_name": "Group", "username": "GroupAnonymousBot"}
+    chan = {"id": 136817688, "is_bot": True, "first_name": "Channel", "username": "Channel_Bot"}
+    for who, frm in (("member", user_dict(USER)), ("admin", user_dict(ADMIN)), ("anonymous admin", anon), ("channel identity", chan)):
+        session.clear()
+        for t in ("Lenin", "/start", "/help", K.BTN_LIBRARY): await feed(group(frm, t))
+        check(f"group: silent for {who}", not session.calls, [type(c).__name__ for c in session.calls])
+    u = cb(USER, "it:2"); u["callback_query"]["message"]["chat"] = {"id": -10055, "type": "supergroup", "title": "G"}
+    session.clear(); await feed(u); check("group: button sends nothing to group", not session.of("SendMessage") and len(session.of("AnswerCallbackQuery")) == 1)
+    await feed(text(USER, "/cancel"))  # yuqoridagi test so'rov bosqichida qoldirgan
+    session.clear(); await feed(text(USER, "Menschen")); check("private chat still works", "it:2" in [b for c in session.of("SendMessage") for b in buttons(c)], texts(session))
+
     # 18. majburiy kanallar admin paneldan
     P = SUB.parse_channel_input
     check("parse @channel", P("@my_kanal") == {"chat": "@my_kanal", "url": "https://t.me/my_kanal", "title": "@my_kanal", "custom_title": ""}, P("@my_kanal"))

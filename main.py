@@ -6,7 +6,13 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand
+from aiogram.types import (
+    BotCommand,
+    BotCommandScopeAllChatAdministrators,
+    BotCommandScopeAllGroupChats,
+    BotCommandScopeAllPrivateChats,
+    BotCommandScopeDefault,
+)
 
 from config import Config, load_config
 from database import Database
@@ -49,7 +55,10 @@ async def run(config: Config, db: Database) -> None:
         BotCommand(command="menu", description="Asosiy menyu"),
         BotCommand(command="help", description="Yordam"),
         BotCommand(command="cancel", description="Bekor qilish"),
-    ])
+    ], scope=BotCommandScopeAllPrivateChats())
+    # Guruhlarda «/» menyusida bot buyruqlari chiqmasin (eski bot qoldirganlari ham tozalanadi)
+    for scope in (BotCommandScopeDefault(), BotCommandScopeAllGroupChats(), BotCommandScopeAllChatAdministrators()):
+        await bot.delete_my_commands(scope=scope)
     await seed_channels(bot, db, config)
 
     dp = Dispatcher(storage=MemoryStorage(), db=db, config=config)
