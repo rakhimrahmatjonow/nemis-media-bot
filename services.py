@@ -1,8 +1,11 @@
 """Handlerlar va scheduler uchun umumiy xizmatlar: fayl yuborish, obuna tekshirish, ommaviy yuborish."""
 import asyncio
 import logging
+import os
+from datetime import datetime
 from typing import Any
 
+import pytz
 from aiogram import Bot
 from aiogram.exceptions import (
     TelegramBadRequest,
@@ -14,6 +17,7 @@ from aiogram.types import BufferedInputFile, InlineKeyboardMarkup
 from config import Config
 from database import Database
 from keyboards import file_kb, item_card_kb
+from restore import count_content
 from utils import build_caption, build_card, chunk_text, esc
 
 log = logging.getLogger(__name__)
@@ -27,6 +31,43 @@ async def notify_admins(
             await bot.send_message(admin_id, text, reply_markup=reply_markup)
         except (TelegramBadRequest, TelegramForbiddenError) as exc:
             log.warning("Adminga (%s) xabar yuborib bo'lmadi: %s", admin_id, exc)
+
+
+# ---------------------------------------------------------------------- baza saqlanishi
+VOLUME_WARNING = (
+    "🚨 <b>Railway'da Volume ulanmagan!</b> Keyingi deploy yoki qayta ishga tushishda baza yana o'chib ketadi.\n"
+    "Loyiha ekrani → + Create → Volume → shu bot xizmati → mount path: <code>/data</code>"
+)
+
+
+def backup_name(config: Config) -> str:
+    return f"nemis_bot_{datetime.now(pytz.timezone(config.timezone)):%Y-%m-%d}.db"
+
+
+async def backup_caption(db: Database, title: str) -> str:
+    users = len(await db.all_active_user_ids())
+    _, items = await db.list_items(status=None, limit=1)
+    return f"💾 {title}: {users} foydalanuvchi, {items} fayl\nTiklash uchun shu faylni botga yuboring."
+
+
+async def storage_notice(bot: Bot, db: Database, config: Config) -> None:
+    """Ishga tushganda: baza saqlanmaydigan joyda yoki bo'sh bo'lsa, adminga darhol aytamiz."""
+    lines = [VOLUME_WARNING] if config.volume_missing else []
+    _, items = await db.list_items(status=None, limit=1)
+    if not items:
+        lines.append("📭 <b>Bazada birorta ham fayl yo'q.</b> Zaxira bo'lsa, <code>.db</code> faylni shu yerga yuboring.")
+        folder = os.path.dirname(os.path.abspath(config.db_path))
+        for name in sorted(os.listdir(folder)):
+            other = os.path.join(folder, name)
+            if name.endswith(".db") and not os.path.samefile(other, config.db_path):
+                found_users, found_items = await asyncio.to_thread(count_content, other)
+                if found_items:
+                    lines.append(
+                        f"💡 Shu yerda boshqa baza topildi: {found_users} foydalanuvchi, {found_items} fayl. "
+                        f"Qaytarish uchun Railway → Variables: <code>DB_PATH={esc(other)}</code>"
+                    )
+    if lines:
+        await notify_admins(bot, config, "\n\n".join(lines))
 
 
 # ---------------------------------------------------------------------- kontent yuborish

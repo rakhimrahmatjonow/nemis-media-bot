@@ -1,4 +1,5 @@
 """Admin panel: kontent qo'shish/tahrirlash/o'chirish, taklif va so'rovlarni ko'rish, statistika, xabar yuborish."""
+import asyncio
 import io
 import logging
 import os
@@ -23,9 +24,11 @@ from keyboards import (
     pagination_row,
     request_kb,
 )
-from importer import NotOldDatabase, import_old_database
+from importer import import_old_database
 from parsing import URL_RE, clean_subtitle_text, extract_media, parse_caption, parse_link_text
-from services import announce_item, broadcast_copy, spawn
+from restore import count_content, database_kind, restore_backup
+from services import VOLUME_WARNING, announce_item, backup_caption, backup_name, broadcast_copy, spawn
+from subscription import forget_subscription
 from utils import (
     KIND_EMOJI,
     STATUS_LABEL,
@@ -259,28 +262,46 @@ async def cmd_unban(message: Message, command: CommandObject, db: Database) -> N
     await message.answer(f"✅ {arg} blokdan chiqarildi.")
 
 
-# ---------------------------------------------------------------------- eski bazani ko'chirish
+# ---------------------------------------------------------------------- bazani tiklash / eski bazani ko'chirish
 @router.message(StateFilter(None), F.document.file_name.lower().endswith(".db"))
-async def on_old_database(message: Message, db: Database) -> None:
+async def on_database_file(message: Message, db: Database, config: Config) -> None:
     if (message.document.file_size or 0) > 20 * 1024 * 1024:
         await message.answer("Fayl 20 MB dan katta, Telegram botga yuklab olishga ruxsat bermaydi.")
         return
-    await message.answer("⏳ Eski baza ko'chirilmoqda…")
+    await message.answer("⏳ Baza tekshirilmoqda…")
     with tempfile.TemporaryDirectory() as folder:
-        path = os.path.join(folder, "old.db")
+        path = os.path.join(folder, "upload.db")
         await message.bot.download(message.document, destination=path)
-        try:
-            result = await import_old_database(db, path)
-        except NotOldDatabase:
-            await message.answer("⚠️ Bu eski bot (german-lms-bot) bazasi emas. Hech narsa o'zgarmadi.")
+        kind = await asyncio.to_thread(database_kind, path)
+        if kind is None:
+            await message.answer("⚠️ Bu fayl na shu botning zaxirasi, na eski bot bazasi, yoki u buzilgan. Hech narsa o'zgarmadi.")
             return
-    await message.answer(
-        "✅ <b>Ko'chirildi</b>\n"
-        f"👥 Yangi foydalanuvchi: {result['users']} (bloklangan: {result['banned']})\n"
-        f"📄 Yangi fayl: {result['books']}\n"
-        f"⭐ Saqlangan: {result['favorites']}\n\n"
-        "Endi bitta faylni ochib, «📥 Olish» ishlashini tekshiring."
-    )
+        if kind == "old":
+            old = await import_old_database(db, path)
+            lines = [
+                "✅ <b>Ko'chirildi</b> (eski bot bazasi)",
+                f"👥 Yangi foydalanuvchi: {old['users']} (bloklangan: {old['banned']})",
+                f"📄 Yangi fayl: {old['books']}",
+                f"⭐ Saqlangan: {old['favorites']}",
+            ]
+        else:
+            in_users, in_items = await asyncio.to_thread(count_content, path)
+            done = await restore_backup(db, path)
+            forget_subscription()
+            lines = [
+                "✅ <b>Zaxiradan tiklandi</b>",
+                f"📦 Zaxirada: {in_users} foydalanuvchi, {in_items} fayl",
+                f"👥 Qo'shildi: {done['users']} foydalanuvchi",
+                f"📄 Qo'shildi: {done['items']} fayl, yangilandi: {done['updated']}",
+                f"⭐ Saqlangan: {done['favorites']} · 📢 Kanal: {done['channels']}",
+            ]
+            if not in_items:
+                lines.append("\n⚠️ Bu zaxirada birorta ham fayl yo'q. Undan oldingi kunlarnikini ham yuboring.")
+    if config.volume_missing:
+        lines.append("\n" + VOLUME_WARNING)
+    else:
+        lines.append("\nEndi bitta faylni ochib, «📥 Olish» ishlashini tekshiring.")
+    await message.answer("\n".join(lines))
 
 
 # ---------------------------------------------------------------------- kontent qo'shish
@@ -335,12 +356,12 @@ async def cb_auto(call: CallbackQuery, db: Database) -> None:
 
 
 @router.callback_query(F.data == "adm:db")
-async def cb_db(call: CallbackQuery, db: Database) -> None:
+async def cb_db(call: CallbackQuery, db: Database, config: Config) -> None:
     await call.answer("Tayyorlanmoqda…")
     path = os.path.join(tempfile.gettempdir(), "nemis_bot_backup.db")
     try:
         await db.backup_to(path)
-        await call.message.answer_document(FSInputFile(path, filename="nemis_bot_backup.db"), caption="💾 Baza nusxasi")
+        await call.message.answer_document(FSInputFile(path, filename=backup_name(config)), caption=await backup_caption(db, "Baza nusxasi"))
     finally:
         if os.path.exists(path):
             os.remove(path)

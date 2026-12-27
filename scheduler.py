@@ -13,7 +13,7 @@ from apscheduler.triggers.cron import CronTrigger
 from config import Config
 from database import Database
 from keyboards import view_item_kb
-from services import broadcast_text
+from services import backup_caption, backup_name, broadcast_text
 from utils import KIND_EMOJI, esc, meta_line, trim
 
 log = logging.getLogger(__name__)
@@ -42,12 +42,17 @@ async def daily_pick(bot: Bot, db: Database) -> None:
 
 async def send_backup(bot: Bot, db: Database, config: Config) -> None:
     """Bazaning nusxasini adminlarga yuboradi (Railway Volume yo'qolsa, tiklash uchun)."""
+    _, total = await db.list_items(status=None, limit=1)
+    if not total:
+        log.warning("Baza bo'sh, zaxira yuborilmadi: yaxshi zaxiralar orasida adashtirmasin")
+        return
     path = os.path.join(tempfile.gettempdir(), "nemis_bot_backup.db")
+    caption = await backup_caption(db, "Kunlik zaxira")
     try:
         await db.backup_to(path)
         for admin_id in config.admin_ids:
             try:
-                await bot.send_document(admin_id, FSInputFile(path, filename="nemis_bot_backup.db"), caption="💾 Kunlik zaxira")
+                await bot.send_document(admin_id, FSInputFile(path, filename=backup_name(config)), caption=caption)
             except Exception as exc:  # noqa: BLE001
                 log.warning("Zaxira adminga (%s) yuborilmadi: %s", admin_id, exc)
     finally:

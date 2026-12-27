@@ -19,6 +19,7 @@ from database import Database
 from handlers import build_router
 from middlewares import UserMiddleware
 from scheduler import setup_scheduler
+from services import storage_notice
 from subscription import seed_channels
 from utils import set_bot_username
 
@@ -60,6 +61,9 @@ async def run(config: Config, db: Database) -> None:
     for scope in (BotCommandScopeDefault(), BotCommandScopeAllGroupChats(), BotCommandScopeAllChatAdministrators()):
         await bot.delete_my_commands(scope=scope)
     await seed_channels(bot, db, config)
+    if config.volume_missing:
+        log.error("Volume ulanmagan: baza keyingi deployda o'chib ketadi!")
+    await storage_notice(bot, db, config)
 
     dp = Dispatcher(storage=MemoryStorage(), db=db, config=config)
     middleware = UserMiddleware(db, config)

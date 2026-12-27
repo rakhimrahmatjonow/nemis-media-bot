@@ -305,7 +305,7 @@ async def main():
     n = (await db.list_items())[1]; await feed(media(ADMIN, "document", "olddb", None, name="bot_old.db"))
     check("import: repeat adds nothing", (await db.list_items())[1] == n and (await db.get_item(lst["old1"]["id"]))["downloads"] == 272)
     session.file_bytes = b"not a database"; session.clear(); await feed(media(ADMIN, "document", "bad", None, name="x.db"))
-    check("import: wrong file refused", any("bazasi emas" in t for t in texts(session)), texts(session))
+    check("import: wrong file refused", any("buzilgan" in t for t in texts(session)), texts(session))
     session.clear(); await feed(media(USER, "document", "bad2", None, name="x.db")); check("import: admin only", not any("ko'chiril" in t for t in texts(session)))
 
     # 17b. guruhlarda bot jim turadi
@@ -374,6 +374,56 @@ async def main():
     session.clear(); await feed(cb(ADMIN, f"ch:open:{pv['id']}")); check("deleted channel button answers", session.of("AnswerCallbackQuery")[-1].show_alert)
     await db.ack_channels(USER, [bot_ch["id"]]); await feed(cb(USER, "ch:delok:1")); check("only admin can delete", await db.get_channel(1) is not None)
     check("admin is never gated", (await gate(ADMIN))[0] is None)
+
+    # 19. o'z zaxirasidan tiklash
+    import subprocess, json, config as C, restore as R, services as SV, sqlite3 as sq3
+    async def dump(d):
+        out = {}
+        for t, cols in (("users", "user_id, level, banned, notify, joined_at"), ("items", "id, title, caption, tags, level, category_id, file_id, url, status, downloads, rating_sum, rating_count, transcript, glossary, search_blob"),
+                        ("favorites", "user_id, item_id"), ("ratings", "user_id, item_id, stars"), ("requests", "user_id, text, status"), ("channels", "id, chat, url, title, active"), ("channel_acks", "user_id, channel_id"), ("categories", "id, slug, title")):
+            out[t] = sorted(map(str, await d._all(f"SELECT {cols} FROM {t}")))
+        return out
+    await db.toggle_favorite(501, 2); await db.set_rating(501, 2, 4); await db.set_setting("autopublish", "1"); await db.add_category("🎭", "Teatr 2")
+    src = await dump(db); bak = path + ".new_backup.db"; await db.backup_to(bak)
+    check("kind: own backup / old / junk", R.database_kind(bak) == "backup" and R.database_kind(old) == "old")
+    # bo'sh joyga: hammasi aynan qaytadi
+    db2 = Database(path + ".fresh.db"); await db2.connect(); await db2.upsert_user(USER, "U", "u"); await db2.add_channel("@env_kanal", "https://t.me/env_kanal", "Env")
+    res = await R.restore_backup(db2, bak); got = await dump(db2); got["users"] = [u.replace(str((await db2.get_user(USER))["joined_at"]), str((await db.get_user(USER))["joined_at"])) for u in got["users"]]
+    diff = {t: (set(src[t]) ^ set(got[t])) for t in src if src[t] != got[t]}; check("restore into empty db is identical", not diff, diff)
+    check("restored items are searchable", [r["id"] for r in await db2.search("hunderttausend")] == [r["id"] for r in await db.search("hunderttausend")] and await db2.search("menschen"))
+    check("restored setting", await db2.get_setting("autopublish") == "1")
+    # takror: hech narsa o'zgarmaydi, keyingi tahrir va yangi kanal joyida
+    await db2.update_item(2, title="Tahrirlangan"); await db2.add_channel(None, "https://t.me/keyin_bot", "Keyin"); before = await dump(db2); await R.restore_backup(db2, bak)
+    after = await dump(db2); check("repeat restore changes nothing", after == before, {t: set(after[t]) ^ set(before[t]) for t in after if after[t] != before[t]}); await db2.close()
+    # avval eski baza ko'chirilgan, yangi fayl qo'shilgan bazaga: ikkilanmaydi, yangisi qoladi, zaxira tahriri ustun emas
+    db3 = Database(path + ".mixed.db"); await db3.connect(); from importer import import_old_database as imp; await imp(db3, old)
+    nid = await db3.create_item(kind="video", file_id="brandnew", title="Yangi film", status="approved"); await R.restore_backup(db3, bak)
+    fids = [r["file_id"] for r in (await db3.list_items(status=None, limit=999))[0] if r["file_id"]]
+    check("merge: no duplicates, new item kept", len(fids) == len(set(fids)) and "brandnew" in fids and (await db3.get_item(nid))["title"] == "Yangi film", fids)
+    fav_title = await db3._one("SELECT i.title FROM favorites f JOIN items i ON i.id=f.item_id WHERE f.user_id=901"); check("merge: favorites follow remapped ids", fav_title["title"] == "1-Dars: ALIFBO", fav_title); await db3.close()
+    # xato bo'lsa hech narsa o'zgarmaydi
+    bad = path + ".bad.db"; import shutil; shutil.copy(bak, bad); q = sq3.connect(bad); q.execute("UPDATE items SET title='yarim'"); q.execute("DROP TABLE favorites"); q.execute("CREATE TABLE favorites(item_id INTEGER, user_id INTEGER)"); q.execute("INSERT INTO favorites VALUES(2, NULL)"); q.commit(); q.close()
+    db4 = Database(path + ".atomic.db"); await db4.connect(); b4 = await dump(db4); real_idx = R._Restorer.reindex
+    def crash(self, i): raise RuntimeError("yarmida uzildi")
+    R._Restorer.reindex = crash
+    try: await R.restore_backup(db4, bak); crashed = False
+    except RuntimeError: crashed = True
+    R._Restorer.reindex = real_idx; check("failed restore rolls back fully", crashed and await dump(db4) == b4); await db4.close()
+    # botga yuborish orqali
+    session.file_bytes = open(bak, "rb").read(); session.clear(); await feed(media(ADMIN, "document", "bk1", None, name="nemis_bot_2026-12-27.db"))
+    check("bot accepts its own backup file", any("Zaxiradan tiklandi" in t for t in texts(session)), texts(session)); check("same db unchanged by own backup", (await db.list_items(status=None))[1] == len(src["items"]))
+    session.clear(); await feed(cb(ADMIN, "adm:db")); d = session.of("SendDocument")[0]; check("backup has date and counts", d.document.filename.startswith("nemis_bot_20") and "foydalanuvchi" in d.caption, d.caption)
+    # Volume
+    def cfg(**e):
+        code = "import config,json;c=config.load_config();print(json.dumps([c.db_path,c.volume_missing]))"
+        return json.loads(subprocess.run([sys.executable, "-c", code], cwd=os.path.dirname(C.__file__), env={"PATH": os.environ["PATH"], "BOT_TOKEN": "1:x", **e}, capture_output=True, text=True).stdout)
+    RW = {"RAILWAY_PROJECT_ID": "p"}
+    check("volume: found by itself", cfg(**RW, RAILWAY_VOLUME_MOUNT_PATH="/data") == ["/data/bot.db", False]); check("volume: DB_PATH inside kept", cfg(**RW, RAILWAY_VOLUME_MOUNT_PATH="/data", DB_PATH="/data/kutubxona.db") == ["/data/kutubxona.db", False])
+    check("volume: DB_PATH outside moved in", cfg(**RW, RAILWAY_VOLUME_MOUNT_PATH="/vol", DB_PATH="/data/bot.db") == ["/vol/bot.db", False]); check("volume: missing detected", cfg(**RW, DB_PATH="/data/bot.db") == ["/data/bot.db", True]); check("volume: local run is fine", cfg(DB_PATH="x.db") == ["x.db", False])
+    folder = tempfile.mkdtemp(); shutil.copy(bak, folder + "/bot.db"); db5 = Database(folder + "/kutubxona.db"); await db5.connect(); c5 = Config(**{**config.__dict__, "db_path": db5.path, "volume_missing": True})
+    session.clear(); await SV.storage_notice(bot, db5, c5); t = "".join(texts(session)); check("startup: warns about volume, empty db and other db file", "Volume ulanmagan" in t and "birorta ham fayl" in t and f"DB_PATH={folder}/bot.db" in t, t)
+    session.clear(); await scheduler.send_backup(bot, db5, c5); check("empty db is not sent as backup", not session.of("SendDocument")); await db5.close()
+    session.clear(); await SV.storage_notice(bot, db, config); check("startup: silent when healthy", not session.calls)
 
     print("\nFAILS:", fails)
     await db.close()

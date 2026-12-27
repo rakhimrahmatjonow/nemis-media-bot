@@ -51,6 +51,12 @@ Admin panel → **📢 Majburiy kanallar**: qo'shish, nomini o'zgartirish, vaqti
 - Botni keyinroq admin qilsangiz, tekshiruv 5 daqiqa ichida o'zi yoqiladi.
 - `REQUIRED_CHANNELS` faqat birinchi ishga tushishda o'qiladi.
 
+## Zaxiradan tiklash
+
+Har kuni 03:30 da adminga `nemis_bot_SANA.db` keladi (tagida foydalanuvchi va fayl soni yoziladi). Baza yo'qolsa,
+shu faylni admin sifatida botga yuboring: foydalanuvchilar, fayllar, saqlanganlar, baholar, kanallar va sozlamalar tiklanadi.
+Joriy ma'lumot o'chmaydi, takror yuborsangiz ham ikki marta qo'shilmaydi. Bot har ishga tushganda Volume bor-yo'qligini tekshiradi.
+
 ## Eski botdan ko'chirish
 
 1. Eski xizmatni to'xtating va yangi xizmatga **eski botning** `BOT_TOKEN` ini yozing (fayllar faqat shu token bilan ochiladi).
@@ -63,7 +69,7 @@ Admin panel → **📢 Majburiy kanallar**: qo'shish, nomini o'zgartirish, vaqti
 2. Railway → New Project → Deploy from GitHub repo.
 3. **Variables**: `BOT_TOKEN`, `ADMIN_IDS` (o'zingizning Telegram ID, vergul bilan bir nechta), kerak bo'lsa `REQUIRED_CHANNELS`, `STORAGE_CHANNEL_ID`.
 4. **Volume qo'shing** (Service → Settings → Volumes), mount path: `/data`. Bu juda muhim: Volume bo'lmasa SQLite baza har deployda o'chib ketadi.
-   Bot `/data` papkasi bor bo'lsa bazani o'sha yerga yozadi (yoki `DB_PATH=/data/bot.db` deb belgilang).
+   Bot Volume'ni o'zi topadi va bazani uning ichiga yozadi. Volume ulanmagan bo'lsa, ishga tushganda adminni ogohlantiradi.
 5. Service turi: worker (web port kerak emas). `Procfile` va `railway.json` tayyor.
 6. BotFather'da: `/setinline` ni yoqing (inline qidiruv uchun). Buyruqlar ro'yxatini bot o'zi o'rnatadi.
 
@@ -84,6 +90,7 @@ keyboards.py     tugmalar
 services.py      fayl yuborish, ommaviy yuborish
 subscription.py  majburiy kanallar va havolalar
 importer.py      eski bot bazasini ko'chirish
+restore.py       o'z zaxirasidan tiklash
 middlewares.py   foydalanuvchi + majburiy obuna
 scheduler.py     kunlik tavsiya, zaxira
 handlers/        menu, library, search, inline, requests, admin, required, channel

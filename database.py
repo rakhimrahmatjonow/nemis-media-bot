@@ -148,6 +148,13 @@ ORDERS = {
 }
 
 
+def index_values(row: dict[str, Any]) -> tuple[tuple[str, ...], str]:
+    """Qidiruv indeksi: (title, tags, caption, transcript, glossary) va qismiy moslik uchun umumiy matn."""
+    stem = os.path.splitext(row["file_name"] or "")[0]
+    fields = (row["title"], row["tags"], f"{row['caption']} {stem}", row["transcript"], row["glossary"])
+    return tuple(with_folded(normalize(f)) for f in fields), build_blob(*fields)
+
+
 class Database:
     def __init__(self, path: str):
         self.path = path
@@ -319,18 +326,12 @@ class Database:
         row = await self._one("SELECT * FROM items WHERE id=?", (item_id,))
         if not row:
             return
-        stem = os.path.splitext(row["file_name"] or "")[0]
-        title = with_folded(normalize(row["title"]))
-        tags = with_folded(normalize(row["tags"]))
-        caption = with_folded(normalize(f"{row['caption']} {stem}"))
-        transcript = with_folded(normalize(row["transcript"]))
-        glossary = with_folded(normalize(row["glossary"]))
-        blob = build_blob(row["title"], row["tags"], row["caption"], stem, row["transcript"], row["glossary"])
+        values, blob = index_values(row)
         await self.conn.execute("UPDATE items SET search_blob=? WHERE id=?", (blob, item_id))
         await self.conn.execute("DELETE FROM items_fts WHERE rowid=?", (item_id,))
         await self.conn.execute(
             "INSERT INTO items_fts(rowid, title, tags, caption, transcript, glossary) VALUES (?,?,?,?,?,?)",
-            (item_id, title, tags, caption, transcript, glossary),
+            (item_id, *values),
         )
 
     async def create_item(self, **fields: Any) -> int:

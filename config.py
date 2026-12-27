@@ -38,11 +38,21 @@ def _int(name: str, default: int, low: int, high: int) -> int:
     return min(max(value, low), high)
 
 
-def _default_db_path() -> str:
-    # Railway Volume odatda /data ga ulanadi. Volume bo'lmasa baza har deployda o'chib ketadi!
-    if os.path.isdir("/data"):
-        return "/data/bot.db"
-    return "bot.db"
+def resolve_db_path() -> tuple[str, bool]:
+    """(baza yo'li, Volume yetishmayaptimi).
+
+    Railway'da Volume'dan tashqaridagi hamma fayl har deployda o'chadi. Volume ulangan bo'lsa Railway
+    RAILWAY_VOLUME_MOUNT_PATH ni o'zi beradi; DB_PATH adashib boshqa joyni ko'rsatsa ham bazani Volume ichiga qo'yamiz.
+    """
+    path = os.getenv("DB_PATH", "").strip()
+    mount = os.getenv("RAILWAY_VOLUME_MOUNT_PATH", "")
+    if mount:
+        path = path or os.path.join(mount, "bot.db")
+        if os.path.commonpath([os.path.abspath(path), os.path.abspath(mount)]) != os.path.abspath(mount):
+            path = os.path.join(mount, os.path.basename(path))
+        return path, False
+    on_railway = any(os.getenv(name) for name in ("RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID", "RAILWAY_ENVIRONMENT_NAME"))
+    return path or ("/data/bot.db" if os.path.isdir("/data") else "bot.db"), on_railway
 
 
 @dataclass(frozen=True)
@@ -57,6 +67,7 @@ class Config:
     daily_hour: int
     admin_link: str
     per_page: int
+    volume_missing: bool = False  # Railway'da Volume yo'q: baza keyingi deployda o'chadi
 
 
 def load_config() -> Config:
@@ -64,6 +75,7 @@ def load_config() -> Config:
     if not token:
         raise RuntimeError("BOT_TOKEN o'rnatilmagan. Railway -> Variables ga BOT_TOKEN qo'shing.")
 
+    db_path, volume_missing = resolve_db_path()
     storage = os.getenv("STORAGE_CHANNEL_ID", "").strip()
     return Config(
         bot_token=token,
@@ -71,7 +83,8 @@ def load_config() -> Config:
         required_channels=_str_list(os.getenv("REQUIRED_CHANNELS", "@rahim_deutsch")),
         storage_channel_id=int(storage) if storage.lstrip("-").isdigit() else None,
         channel_autopublish=_bool(os.getenv("CHANNEL_AUTOPUBLISH"), True),
-        db_path=os.getenv("DB_PATH", "").strip() or _default_db_path(),
+        db_path=db_path,
+        volume_missing=volume_missing,
         timezone=os.getenv("TIMEZONE", "").strip() or "Asia/Tashkent",
         daily_hour=_int("DAILY_HOUR", 9, 0, 23),
         admin_link=os.getenv("ADMIN_LINK", "").strip() or "https://t.me/rahmatjonov",
